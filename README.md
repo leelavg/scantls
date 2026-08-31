@@ -57,36 +57,43 @@ cd scantls
 ```bash
 bash generate.sh
 ```
+Runs on both Linux and macOS (uses a portable `sed -i` invocation). Produces `resources.yaml`.
 
 3. **Deploy to cluster**:
 ```bash
 oc apply --server-side -f resources.yaml
 ```
 
-4. **Collect results**:
+4. **Collect results** (recommended — reads each pod's CSV file directly):
 ```bash
-# Combine results from all pods into single CSV
+# Merge every pod's result file into one CSV with a single header.
+# Reading the files directly avoids the log-stream truncation described below.
+HEADER="pod_namespace,pod_name,pod_ip,container_name,port,process,status,tlsversions,tls12ciphers,tls12groups,tls13ciphers,tls13groups,reason"
+echo "$HEADER" > scantls-results.csv
+for pod in $(oc get pods -n scantls-system -o name); do
+  oc exec -n scantls-system "$(basename "$pod")" -- sh -c 'cat /tmp/scantls-results-*.csv 2>/dev/null' \
+    | grep -v '^pod_namespace' >> scantls-results.csv
+done
+echo "Results saved to scantls-results.csv ($(( $(wc -l < scantls-results.csv) - 1 )) rows)"
+```
+
+**Alternative** (convenient, but see the caveat) — combine from `oc logs`:
+```bash
 FIRST=true
 for pod in $(oc get pods -n scantls-system -o name); do
-  POD_NAME=$(echo $pod | cut -d/ -f2)
+  POD_NAME=$(basename "$pod")
   if [ "$FIRST" = true ]; then
-    # First pod: include header
     oc logs -n scantls-system $POD_NAME 2>/dev/null | sed -n '/^pod_namespace,/,/^[a-z]/p' | grep -E '^(pod_namespace|[a-z])' > scantls-results.csv
     FIRST=false
   else
-    # Other pods: skip header, append data only
     oc logs -n scantls-system $POD_NAME 2>/dev/null | sed -n '/^[a-z]/p' | grep -v '^pod_namespace' >> scantls-results.csv
   fi
 done
-echo "Results saved to scantls-results.csv ($(wc -l < scantls-results.csv) rows)"
-
-# Or view results from single pod
-oc logs -n scantls-system <pod-name> | grep -A 999 "=== CSV Results ==="
-
-# Or copy timestamped files from pod
-POD=$(oc get pods -n scantls-system -o name | head -1 | cut -d/ -f2)
-oc exec -n scantls-system $POD -- tar czf - /tmp/scantls-results-*.csv | tar xzf - --strip-components=1
 ```
+
+**Caveat**: `oc logs` streams stdout in chunks and can split a very long CSV row
+(endpoints supporting many ciphers/groups produce long lines), yielding an
+occasional truncated record. The file-based collection above is not affected.
 
 **Note**: Results are saved as timestamped files (`/tmp/scantls-results-YYYYMMDD-HHMMSS.csv`) to support continuous scanning with SCAN_INTERVAL > 0.
 
