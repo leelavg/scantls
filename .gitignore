@@ -1,4 +1,5 @@
 resources.yaml
+scantls-results.csv
 *.swp
 *.swo
 *~

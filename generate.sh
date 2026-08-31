@@ -520,7 +520,9 @@ spec:
 OUTER_EOF
 
 # Substitute all variables in one sed command
-sed -i \
+# Use a backup suffix for portability (BSD/macOS sed requires an arg after -i;
+# GNU sed accepts it too), then remove the backup.
+sed -i.bak \
   -e "s|@NAMESPACE@|${NAMESPACE}|g" \
   -e "s|@IMAGE@|${IMAGE}|g" \
   -e "s|@TARGET_NAMESPACE@|${TARGET_NAMESPACE}|g" \
@@ -534,6 +536,7 @@ sed -i \
   -e "s|@TLS13_CIPHERS@|${TLS13_CIPHERS}|g" \
   -e "s|@TLS13_GROUPS@|${TLS13_GROUPS}|g" \
   resources.yaml
+rm -f resources.yaml.bak
 
 echo "Generated resources.yaml successfully"
 echo "Deploy with: oc apply --server-side -f resources.yaml"
